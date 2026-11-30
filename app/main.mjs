@@ -294,7 +294,9 @@ let syncRunning = false;
 // that starts or runs then breaks its NAS connection. Sleep shows as the wall clock jumping
 // ahead of the monotonic clock (which stops while asleep), or as a timer firing far too late.
 const SLEEP_GAP_MS = 10_000;
-const WAKE_SETTLE_MS = 3 * 60_000; // dark wakes last up to 3 minutes
+// Dark wakes last up to 3 minutes, and macOS takes a few more seconds to fall asleep after
+// one: wait a minute past that, or a sync can start just as the computer dozes off again.
+const WAKE_SETTLE_MS = 4 * 60_000;
 let lastWall = Date.now(), lastMono = performance.now(), lastWake = 0;
 
 /** Note a sleep that ended since the last check. Returns true if there was one. */
@@ -358,6 +360,7 @@ async function runSync(trigger, { onlyFlavors, force }) {
 
   const started = new Date();
   let busy = null;
+  let recorded = false; // this run's History entry is saved
   try {
     const env = remoteEnv(settings.nas, await obscure(await nasPassword()));
     engine = new SyncEngine({
@@ -460,6 +463,7 @@ async function runSync(trigger, { onlyFlavors, force }) {
     summary.interrupted = !r.ok && !r.cancelled && failed.length > 0 && sleptDuringSync;
     summary.inFlux = summary.interrupted || (!r.ok && !r.cancelled && failed.length > 0 && failed.every((x) => x.inFlux));
     history = await store.addHistory(summary);
+    recorded = true;
     lastThrown = null;
     if (r.ok) { state.status = 'idle'; state.lastSync = summary.time; }
     else if (r.cancelled) state.status = 'idle';
@@ -485,12 +489,31 @@ async function runSync(trigger, { onlyFlavors, force }) {
     if (forgot) await store.saveSettings(settings);
     await housekeeping(engine, r.results.some((x) => x.transfers || x.deletes));
   } catch (err) {
-    // the same problem on every background sync (a NAS set up by a newer Leyline): say it once
-    const again = lastThrown === err.message;
-    lastThrown = err.message;
-    state.status = 'error';
-    state.lastError = err.message;
-    if (!again) notify(err.name === 'NasFormatError' ? 'Update Leyline to keep syncing' : 'Leyline could not sync', err.message);
+    // The computer went to sleep while the sync was getting ready (a dark wake ending): the
+    // NAS connection just broke. Not an error; try again once it is properly awake.
+    checkSleep(); // the error can arrive right after waking, before the next check
+    const interrupted = sleptDuringSync && err.name !== 'NasFormatError';
+    // Keep a History entry for syncs that stopped before they had results, so a failure
+    // (or a retry after sleep) can be looked up later. Not if the run was already recorded.
+    if (!recorded) {
+      const message = err.message || 'Sync failed';
+      history = await store.addHistory({
+        time: started.toISOString(), trigger, ok: false, cancelled: false, ms: Date.now() - started.getTime(),
+        transfers: 0, bytes: 0, interrupted, inFlux: interrupted,
+        items: flavors.map((f) => ({ item: f.id, ok: false, error: message })),
+      }).catch(() => history);
+    }
+    if (interrupted) {
+      state.status = 'idle';
+      setTimeout(() => startSync('auto', { onlyFlavors: flavors.map((f) => f.id) }), 1500);
+    } else {
+      // the same problem on every background sync (a NAS set up by a newer Leyline): say it once
+      const again = lastThrown === err.message;
+      lastThrown = err.message;
+      state.status = 'error';
+      state.lastError = err.message;
+      if (!again) notify(err.name === 'NasFormatError' ? 'Update Leyline to keep syncing' : 'Leyline could not sync', err.message);
+    }
   } finally {
     if (busy) { clearInterval(busy.timer); busy.engine.clearBusy(settings.machineId).catch(() => {}); }
     engine = null;

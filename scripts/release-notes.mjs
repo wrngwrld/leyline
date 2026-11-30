@@ -25,6 +25,10 @@ const commits = raw.split('\x1e').map((c) => c.trim()).filter(Boolean).map((c) =
 }).filter((c) => !/^Release v\d/.test(c.subject));
 
 const curated = new Map([
+  ['Retry syncs that sleep cut off while they were starting', [
+    ['Fixes', 'No more "Leyline could not sync" timeout notifications in the middle of the night: when a closed Mac dozed off just as a sync was starting, Leyline now tries again once it is awake instead of reporting an error.'],
+    ['Improvements', 'Syncs that fail before they get going now show up in History too, with their error message.'],
+  ]],
   ['Remember the window size and position between launches', ['Fixes', 'The Leyline window now opens at the size and position you left it, and maximised if it was, instead of resetting every time. If that spot is no longer on a connected screen, it opens centred.']],
   ['Keep settings, history and the NAS readable across updates', [
     ['Fixes', 'If Leyline\'s settings or history file gets damaged (a crash or a full disk), it no longer starts over with empty settings: it uses the copy from before the last change, keeps the damaged file, and tells you.'],
