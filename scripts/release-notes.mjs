@@ -25,6 +25,7 @@ const commits = raw.split('\x1e').map((c) => c.trim()).filter(Boolean).map((c) =
 }).filter((c) => !/^Release v\d/.test(c.subject));
 
 const curated = new Map([
+  ['Create FUNDING.yml', []],
   ['Retry syncs that sleep cut off while they were starting', [
     ['Fixes', 'No more "Leyline could not sync" timeout notifications in the middle of the night: when a closed Mac dozed off just as a sync was starting, Leyline now tries again once it is awake instead of reporting an error.'],
     ['Improvements', 'Syncs that fail before they get going now show up in History too, with their error message.'],
